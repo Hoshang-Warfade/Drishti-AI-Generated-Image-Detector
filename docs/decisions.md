@@ -41,7 +41,7 @@ I decided to collect 5,000 images for the initial experiment instead of using th
 
 This keeps the initial training manageable within the project deadline.
 
-Separate test data will be collected later.
+Separate test data was planned for later experiments.
 
 ## 6. Sampling and Duplicate Detection
 
@@ -69,6 +69,53 @@ I decided to use separate notebooks for different tasks:
 - `genimage-dataset-preparation`: Dataset packaging and Kaggle upload.
 - `ai-image-detector-model-training`: Model development.
 
-Second notebook for data preparation is because Kaggle's dataset-creation interface wasn't showing all the saved output files correctly.
+I used a separate notebook for data preparation because Kaggle's dataset-creation interface was not showing all the saved output files correctly.
 
 Separating these tasks also prevents me from accidentally rerunning the complete data-collection process while training the model.
+
+## 9. Model Architecture: CLIP and MLP
+
+I used a pretrained CLIP ViT-B/32 backbone to extract 512-dimensional image features and trained an MLP on those features. I kept CLIP frozen to reduce training time and reuse the same image embeddings across experiments.
+
+## 10. Final Model: Experiment D
+
+Original C3 struggled with modern generators, while Improved C3 struggled with older ones. I combined both training distributions in Experiment D to improve detection across different generators.
+
+I selected Experiment D based on the benchmark results and the separate real-world pilot. The results are available in [training.md](training.md).
+
+## 11. Dataset Overlap and Sample Weighting
+
+I removed 1,300 overlapping original training records before combining the datasets. The final training set contained 11,700 images.
+
+Instead of reducing the larger groups, I used sample weights so that original real, original AI, modern real and modern AI images contributed equally to the weighted training loss.
+
+## 12. Checkpoint Selection
+
+I selected the model based on balanced accuracy across both original and modern validation sets. I used the minimum of the two scores to avoid selecting a checkpoint that performed well on one distribution but poorly on the other. The selected checkpoint was epoch 8.
+
+## 13. Image Preprocessing
+
+I standardized image preprocessing using RGB conversion and JPEG quality 90 with 4:4:4 subsampling, followed by the CLIP image converter.
+
+I will use the same pipeline during inference because changing preprocessing can change the image embeddings and predictions.
+
+## 14. Model Export and Prediction Score
+
+I exported the trained MLP and preprocessing configuration instead of packaging the entire pretrained CLIP backbone. CLIP can be loaded separately using the same KerasHub preset.
+
+The exported reference image, embedding and prediction will be used to verify local inference. I will keep the classification threshold at 0.5 and display the sigmoid output as an AI classification score, not a guaranteed probability of authenticity.
+
+## 15. Backend Framework (Proposed)
+
+I am considering FastAPI instead of Django REST Framework because the application mainly needs to accept images, run model inference and return predictions.
+
+The application does not currently require a database, user accounts or an admin panel. FastAPI provides request validation and automatic API documentation without requiring these additional components. Django REST Framework could also handle the same inference pipeline.
+
+React is planned for the frontend. The backend framework will be finalized before API development.
+
+## 16. Local Inference Before API Development
+
+I will verify that the saved model produces results consistent with the Kaggle reference before integrating it with the backend. This will help separate model or dependency issues from API-related issues.
+
+The application should load CLIP and the MLP once per serving process instead of loading them again for every prediction.
+
