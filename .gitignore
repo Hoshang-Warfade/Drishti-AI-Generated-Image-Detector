@@ -233,6 +233,16 @@ __marimo__/
 *.7z
 
 # Trained models and checkpoints
+# Local model binaries in the archived C3 experiment
+/experiments/c3_local_inference/models/*
+!/experiments/c3_local_inference/models/*.json
+
+# Personal local inference images (historical and archived locations)
+/test_image.jpg
+/test_images/
+/experiments/c3_local_inference/test_image.jpg
+/experiments/c3_local_inference/test_images/
+
 *.keras
 *.h5
 *.hdf5
@@ -300,3 +310,8 @@ docker-compose.override.yml
 *.bak
 *.swp
 *~
+
+
+# C3 verification artifacts
+/experiments/c3_local_inference/verification/c3_val_embeddings.npz
+/experiments/c3_local_inference/verification/c3_validation_scores.csv

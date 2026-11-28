@@ -1,0 +1,17 @@
+{
+  "model": "C3_CLIP_ViT_B32_MLP",
+  "score_label": "AI_generated",
+  "lower_threshold": 0.021036246791481972,
+  "upper_threshold": 0.9604237675666809,
+  "abstain_label": "Can't Say",
+  "selection_dataset": "C3 development validation",
+  "selection_objective": "balanced_selective_error",
+  "minimum_class_coverage": 0.8,
+  "validation_coverage": 0.843,
+  "validation_accepted_real": 419,
+  "validation_accepted_fake": 424,
+  "validation_abstained": 157,
+  "validation_fp": 3,
+  "validation_fn": 0,
+  "thresholds_frozen_before_test": true
+}
