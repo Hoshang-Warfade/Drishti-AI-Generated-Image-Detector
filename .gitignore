@@ -315,3 +315,6 @@ docker-compose.override.yml
 # C3 verification artifacts
 /experiments/c3_local_inference/verification/c3_val_embeddings.npz
 /experiments/c3_local_inference/verification/c3_validation_scores.csv
+
+#training artifacts from kaggle
+/artifacts/
