@@ -6,7 +6,12 @@ import numpy as np
 import tensorflow as tf
 import keras
 import keras_hub
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
+from .exceptions import InvalidImageError, InferenceError
+
+MAX_FILE_SIZE = 10 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
+SUPPORTED_FORMATS = {"JPEG", "PNG", "WEBP"}
 
 
 class ImageDetector:
@@ -40,33 +45,45 @@ class ImageDetector:
 
 
     def _preprocess_image(self, image_bytes: bytes):
-        with Image.open(BytesIO(image_bytes)) as image:
-            if getattr(image, "n_frames", 1) != 1:
-                raise ValueError("Animated images are not supported.")
+        if not image_bytes:
+            raise InvalidImageError("Image file is empty.")
 
-            image = image.convert("RGB")
+        if len(image_bytes) > MAX_FILE_SIZE:
+            raise InvalidImageError("Image exceeds the maximum file size.")
 
-            buffer = BytesIO()
+        try:
+            with Image.open(BytesIO(image_bytes)) as image:
 
-            image.save(
-                buffer,
-                format="JPEG",
-                quality=self.config["jpeg_quality"],
-                subsampling=self.config["jpeg_subsampling"],
-                optimize=self.config["jpeg_optimize"],
-                progressive=self.config["jpeg_progressive"]
-            )
+                if image.format not in SUPPORTED_FORMATS:
+                    raise InvalidImageError("Unsupported image format.")
 
-        decoded = tf.io.decode_jpeg(
-            buffer.getvalue(),
-            channels=3
-        )
+                if getattr(image, "n_frames", 1) != 1:
+                    raise InvalidImageError("Animated images are not supported.")
+
+                if image.width * image.height > MAX_IMAGE_PIXELS:
+                    raise InvalidImageError("Image resolution is too large.")
+
+                image = image.convert("RGB")
+
+                buffer = BytesIO()
+
+                image.save(
+                    buffer,
+                    format="JPEG",
+                    quality=self.config["jpeg_quality"],
+                    subsampling=self.config["jpeg_subsampling"],
+                    optimize=self.config["jpeg_optimize"],
+                    progressive=self.config["jpeg_progressive"]
+                )
+
+        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+            raise InvalidImageError("Invalid or corrupted image.") from exc
+
+        decoded = tf.io.decode_jpeg(buffer.getvalue(), channels=3)
 
         decoded = tf.cast(decoded, tf.float32)
 
-        return self.converter(
-            tf.expand_dims(decoded, axis=0)
-        )
+        return self.converter(tf.expand_dims(decoded, axis=0))
 
 
 
@@ -75,8 +92,12 @@ class ImageDetector:
 
         embedding = self.backbone.get_vision_embeddings(processed)
 
-        return np.asarray(embedding, dtype=np.float32)
+        embedding = np.asarray(embedding, dtype=np.float32)
 
+        if not np.isfinite(embedding).all():
+            raise InferenceError("Invalid embedding values.")
+
+        return embedding
 
     def predict(self, image_bytes: bytes) -> dict:
         embedding = self._extract_embedding(image_bytes)
@@ -86,6 +107,9 @@ class ImageDetector:
                 self.classifier(embedding, training=False)
             ).reshape(-1)[0]
         )
+
+        if not np.isfinite(score) or not 0.0 <= score <= 1.0:
+            raise InferenceError("Invalid prediction score.")
 
         class_id = int(score >= self.threshold)
         label = self.labels[str(class_id)]
