@@ -119,3 +119,95 @@ I will verify that the saved model produces results consistent with the Kaggle r
 
 The application should load CLIP and the MLP once per serving process instead of loading them again for every prediction.
 
+
+
+## 15. Backend Framework: FastAPI
+
+I selected FastAPI because the application mainly needs to accept images, run model inference and return predictions.
+
+The application does not currently require a database, user accounts or an admin panel. FastAPI provides request validation and automatic API documentation without requiring these additional components.
+
+I used Uvicorn as the ASGI server. React is planned for the frontend.
+
+## 16. Local Inference Before API Development
+
+I verified the exported model using the reference image, embedding and prediction generated during model development.
+
+The local inference results matched the reference within the numerical tolerance. This helped me verify the inference pipeline independently before integrating it with FastAPI.
+
+CLIP and the trained MLP are loaded once per serving process using the application lifespan instead of loading them for every prediction.
+
+## 17. Inference Engine Separation
+
+I implemented the inference pipeline separately from the FastAPI endpoints.
+
+This allows me to test image preprocessing, embedding extraction and classification without starting the API server. The same inference engine can be reused for local prediction and API requests.
+
+## 18. Concurrency Strategy
+
+I used synchronous endpoint execution for prediction because image preprocessing and model inference are blocking operations. FastAPI executes the prediction endpoint in a worker thread rather than directly on the event loop.
+
+I used asynchronous endpoints for the root and health checks because they perform lightweight operations and do not require worker threads.
+
+## 19. Inference Synchronization
+
+I tested concurrent inference with and without a shared threading lock.
+
+| Metric | Without lock | With lock |
+|---|---:|---:|
+| Average concurrent latency | 0.7668 s | 0.5100 s |
+| Total concurrent batch time | 0.7826 s | 0.8485 s |
+| Throughput | 6.39 requests/s | 5.89 requests/s |
+
+Both approaches produced consistent predictions during the tests.
+
+I retained the lock because serialized inference reduced average request latency in the local five-request experiment and allowed controlled access to the shared inference engine.
+
+This also limits simultaneous inference operations, which is useful for resource-constrained deployment.
+
+These results are based on small local experiments. Peak memory usage and production-scale performance have not been measured.
+
+## 20. Image and Request Validation
+
+I restricted uploaded images to JPEG, PNG and static WebP formats.
+
+The maximum image size is 10 MiB, and the maximum image resolution is 25 million pixels. Empty, corrupted, unsupported and animated images are rejected.
+
+I also added an 11 MiB request-body limit to restrict oversized multipart requests before endpoint execution. The additional 1 MiB allows space for multipart overhead.
+
+Uploaded temporary files are closed after reading the required image bytes.
+
+Embeddings and prediction scores are checked for invalid numerical values before returning a prediction.
+
+## 21. Overload Handling
+
+I used a bounded semaphore to limit the number of admitted prediction requests to five per serving process.
+
+The semaphore is checked in middleware before multipart parsing and endpoint execution. If all permits are occupied, additional prediction requests receive HTTP 503.
+
+The semaphore controls request admission, while the inference lock allows only one detector execution at a time.
+
+I selected five as an initial capacity for the application. It is not an experimentally optimized limit.
+
+## 22. Health Checks and Logging
+
+I implemented a health endpoint to check whether the detector, inference lock and prediction semaphore are initialized.
+
+The endpoint returns HTTP 503 when a required resource is unavailable. It does not execute model inference during health checks.
+
+I used different logging levels for normal operations, invalid requests, inference failures and application initialization failures.
+
+Middleware is used to log HTTP 413 responses because oversized request bodies can be rejected before the prediction endpoint executes.
+
+## 23. Dependency Management
+
+The backend was developed and tested using Python 3.13.12.
+
+I separated runtime dependencies and development dependencies into `requirements.txt` and `requirements-dev.txt`.
+
+The original artifact requirements were preserved as a record of the model development environment.
+
+Although some local ML library versions differ from the original environment, the reference inference and regression tests passed using the installed versions.
+
+The dependency compatibility check and dry-run installation also passed. Installation in a fresh environment will be verified during deployment.
+
