@@ -1,14 +1,17 @@
-from fastapi.testclient import TestClient
-from backend.app.main import app
-from pathlib import Path
 import json
-import numpy as np
+from pathlib import Path
 from io import BytesIO
-from PIL import Image
 from unittest.mock import patch
 
+import numpy as np
+from PIL import Image
+from fastapi.testclient import TestClient
+
+from backend.app.main import app, MAX_CONCURRENT_REQUESTS
 from backend.app.exceptions import InferenceError
 from backend.app.inference import MAX_FILE_SIZE
+
+
 
 REFERENCE_DIR = Path(__file__).resolve().parents[1] / "artifacts" / "reference_test"
 
@@ -31,8 +34,45 @@ with TestClient(app) as client:
         "status": "healthy",
         "model_loaded": True
     }
-
     print("PASSED: Health endpoint")
+
+        # Detector unavailable
+    with patch.object(app.state, "detector", None):
+        response = client.get("/health")
+
+        assert response.status_code == 503
+        assert response.json() == {
+            "status": "unavailable",
+            "model_loaded": False
+        }
+
+    print("PASSED: Health endpoint - detector unavailable")
+
+    # Inference lock unavailable
+    with patch.object(app.state, "inference_lock", None):
+        response = client.get("/health")
+
+        assert response.status_code == 503
+        assert response.json() == {
+            "status": "unavailable",
+            "model_loaded": True
+        }
+
+    print("PASSED: Health endpoint - lock unavailable")
+
+   #semaphore initialization
+    with patch.object(app.state, "prediction_slots", None):
+        response = client.get("/health")
+
+        assert response.status_code == 503
+        assert response.json() == {
+            "status": "unavailable",
+            "model_loaded": True
+        }
+
+    print("PASSED: Health endpoint - prediction slots unavailable")
+
+
 
 
     #Reference image prediction
@@ -219,4 +259,113 @@ with TestClient(app) as client:
 
     print("PASSED: Internal inference failure")
 
+
+    # Lock recovery after inference failure
+    assert not app.state.inference_lock.locked()
+
+    with image_path.open("rb") as image:
+        response = client.post(
+            "/predict",
+            files={
+                "file": ("sample_image.png", image, "image/png")
+            }
+        )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["label"] == expected["label"]
+
+    assert np.isclose(
+        result["ai_score"],
+        expected["ai_score"],
+        atol=1e-6,
+        rtol=1e-4
+    )
+
+    assert not app.state.inference_lock.locked()
+
+    print("PASSED: Lock recovery after inference failure")
+
+
+
+    # Oversized request body
+    oversized_body = b"x" * (12 * 1024 * 1024)
+
+    response = client.post(
+        "/predict",
+        files={
+            "file": ("large.png", oversized_body, "image/png")
+        }
+    )
+
+    assert response.status_code == 413
+    assert "Image exceeds the maximum file size of 10 MiB." not in response.text
+
+    print("PASSED: Oversized request body")
+
+
+    #Server overload rejection
+    semaphore = app.state.prediction_slots
+    acquired = 0
+
+    try:
+        for _ in range(MAX_CONCURRENT_REQUESTS):
+            if not semaphore.acquire(blocking=False):
+                raise AssertionError("Expected a free prediction slot.")
+
+            acquired += 1
+
+        with image_path.open("rb") as image:
+            response = client.post(
+                "/predict",
+                files={
+                    "file": ("sample_image.png", image, "image/png")
+                }
+            )
+
+        assert response.status_code == 503
+
+        assert response.json() == {
+            "detail": "Server is busy. Please try again later."
+        }
+
+        response = client.get("/health")
+        assert response.status_code == 200
+
+    finally:
+        for _ in range(acquired):
+            semaphore.release()
+
+    print("PASSED: Server overload rejection")
+
+    #Recovery after overload
+
+    with image_path.open("rb") as image:
+        response = client.post(
+            "/predict",
+            files={
+                "file": ("sample_image.png", image, "image/png")
+            }
+        )
+
+    assert response.status_code == 200
+
+    result = response.json()
+
+    assert result["label"] == expected["label"]
+
+    assert np.isclose(
+        result["ai_score"],
+        expected["ai_score"],
+        atol=1e-6,
+        rtol=1e-4
+    )
+
+    print("PASSED: Recovery after server overload")
+
     print("\nAll API tests passed.")
+
+
+
