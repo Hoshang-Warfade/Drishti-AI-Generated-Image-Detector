@@ -1,10 +1,20 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
-
 from fastapi import FastAPI, UploadFile, File
 from .schemas import PredictionResponse
+from .inference import ImageDetector, MAX_FILE_SIZE
+from fastapi import HTTPException
+from .exceptions import InvalidImageError, InferenceError
+import logging
 
-from .inference import ImageDetector
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+logging.getLogger("watchfiles").setLevel(logging.WARNING)
+
+logger = logging.getLogger(__name__)
 
 
 ARTIFACT_DIR = Path(__file__).resolve().parents[2] / "artifacts"
@@ -12,13 +22,15 @@ ARTIFACT_DIR = Path(__file__).resolve().parents[2] / "artifacts"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("Loading inference engine...")
+    logger.info("Loading inference engine...")
 
     app.state.detector = ImageDetector(ARTIFACT_DIR)
 
-    print("Inference engine loaded successfully.")
+    logger.info("Inference engine loaded successfully.")
 
     yield
+
+    logger.info("Application shutting down.")
 
 
 app = FastAPI(
@@ -41,10 +53,38 @@ def health():
     }
 
 
+
 @app.post("/predict", response_model=PredictionResponse)
 def predict(file: UploadFile = File(...)):
-    image_bytes = file.file.read()
+    image_bytes = file.file.read(MAX_FILE_SIZE + 1)
 
-    result = app.state.detector.predict(image_bytes)
+    if len(image_bytes) > MAX_FILE_SIZE:
+        logger.warning("Oversized image rejected.")
+
+        raise HTTPException(
+            status_code=413,
+            detail="Image exceeds the maximum file size of 10 MiB."
+        )
+
+    try:
+        result = app.state.detector.predict(image_bytes)
+
+    except InvalidImageError as exc:
+        logger.warning("Invalid image rejected: %s", exc)
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc)
+        ) from exc
+
+    except InferenceError as exc:
+        logger.exception("Image prediction failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Image prediction failed."
+        ) from exc
+
+    logger.info("Image prediction completed successfully.")
 
     return result
