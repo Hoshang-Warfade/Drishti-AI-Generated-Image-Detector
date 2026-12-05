@@ -1,6 +1,6 @@
 # Frontend
 
-React frontend for the AI-Generated Image Detector.
+React frontend for Drishti, an AI-generated image detection application.
 
 ## Technology Stack
 
