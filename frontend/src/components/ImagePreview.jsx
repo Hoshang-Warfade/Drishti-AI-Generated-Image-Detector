@@ -46,32 +46,34 @@ function ImagePreview({ file, onReplace, onRemove }) {
           </p>
         </div>
 
-        <div className="preview-controls">
+        {onReplace && onRemove && (
+          <div className="preview-controls">
 
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={onReplace}
-          >
-            Replace
-          </button>
-
-          <button
-            type="button"
-            className="remove-image-button"
-            onClick={onRemove}
-            aria-label="Remove image"
-            title="Remove image"
-          >
-            <span
-              className="material-symbols-outlined"
-              aria-hidden="true"
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={onReplace}
             >
-              close
-            </span>
-          </button>
+              Replace
+            </button>
 
-        </div>
+            <button
+              type="button"
+              className="remove-image-button"
+              onClick={onRemove}
+              aria-label="Remove image"
+              title="Remove image"
+            >
+              <span
+                className="material-symbols-outlined"
+                aria-hidden="true"
+              >
+                close
+              </span>
+            </button>
+
+          </div>
+        )}
 
       </div>
 
