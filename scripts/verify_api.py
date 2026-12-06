@@ -12,11 +12,16 @@ from backend.app.exceptions import InferenceError
 from backend.app.inference import MAX_FILE_SIZE
 
 
+REFERENCE_DIR = (
+    Path(__file__).resolve().parents[1]
+    / "artifacts"
+    / "reference_test"
+)
 
-REFERENCE_DIR = Path(__file__).resolve().parents[1] / "artifacts" / "reference_test"
 
 with TestClient(app) as client:
-    #root endpoint
+
+    # Root endpoint
     response = client.get("/")
 
     assert response.status_code == 200
@@ -26,7 +31,8 @@ with TestClient(app) as client:
 
     print("PASSED: Root endpoint")
 
-    #health endpoint
+
+    # Health endpoint
     response = client.get("/health")
 
     assert response.status_code == 200
@@ -34,9 +40,11 @@ with TestClient(app) as client:
         "status": "healthy",
         "model_loaded": True
     }
+
     print("PASSED: Health endpoint")
 
-        # Detector unavailable
+
+    # Detector unavailable
     with patch.object(app.state, "detector", None):
         response = client.get("/health")
 
@@ -47,6 +55,7 @@ with TestClient(app) as client:
         }
 
     print("PASSED: Health endpoint - detector unavailable")
+
 
     # Inference lock unavailable
     with patch.object(app.state, "inference_lock", None):
@@ -60,7 +69,8 @@ with TestClient(app) as client:
 
     print("PASSED: Health endpoint - lock unavailable")
 
-   #semaphore initialization
+
+    # Prediction slots unavailable
     with patch.object(app.state, "prediction_slots", None):
         response = client.get("/health")
 
@@ -73,9 +83,7 @@ with TestClient(app) as client:
     print("PASSED: Health endpoint - prediction slots unavailable")
 
 
-
-
-    #Reference image prediction
+    # Reference image prediction
     image_path = REFERENCE_DIR / "sample_image.png"
 
     expected = json.loads(
@@ -91,22 +99,22 @@ with TestClient(app) as client:
         )
 
     assert response.status_code == 200
-    
+
     result = response.json()
-    
+
     assert result["label"] == expected["label"]
-    
+
     assert np.isclose(
-                result["ai_score"],
-                expected["ai_score"],
-                atol=1e-6,
-                rtol=1e-4
-            )
-    
+        result["ai_score"],
+        expected["ai_score"],
+        atol=1e-6,
+        rtol=1e-4
+    )
+
     print("PASSED: Valid image prediction")
 
 
-    # Missing image testing
+    # Missing image
     response = client.post("/predict")
 
     assert response.status_code == 422
@@ -114,7 +122,7 @@ with TestClient(app) as client:
     print("PASSED: Missing image")
 
 
-   #Empty image testing
+    # Empty image
     response = client.post(
         "/predict",
         files={
@@ -123,7 +131,6 @@ with TestClient(app) as client:
     )
 
     assert response.status_code == 400
-
     assert response.json() == {
         "detail": "Image file is empty."
     }
@@ -131,16 +138,21 @@ with TestClient(app) as client:
     print("PASSED: Empty image")
 
 
-
-        # Invalid image
+    # Invalid image
     response = client.post(
         "/predict",
-        files={"file": ("invalid.png", b"Not an image", "image/png")}
+        files={
+            "file": (
+                "invalid.png",
+                b"Not an image",
+                "image/png"
+            )
+        }
     )
 
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "Invalid or corrupted image."
+        "detail": "Unsupported or invalid image format."
     }
 
     print("PASSED: Invalid image")
@@ -148,27 +160,68 @@ with TestClient(app) as client:
 
     # Unsupported image format
     buffer = BytesIO()
-    Image.new("RGB", (100, 100)).save(buffer, format="BMP")
+
+    with Image.new("RGB", (100, 100)) as image:
+        image.save(buffer, format="BMP")
 
     response = client.post(
         "/predict",
-        files={"file": ("image.bmp", buffer.getvalue(), "image/bmp")}
+        files={
+            "file": (
+                "image.bmp",
+                buffer.getvalue(),
+                "image/bmp"
+            )
+        }
     )
 
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "Unsupported image format."
+        "detail": "Unsupported or invalid image format."
     }
 
     print("PASSED: Unsupported image format")
 
 
     # Corrupted image
-    corrupted_bytes = image_path.read_bytes()[:32]
+    buffer = BytesIO()
+
+    with Image.new("RGB", (100, 100), "red") as image:
+        image.save(buffer, format="PNG")
+
+    png_bytes = buffer.getvalue()
+
+    # Preserve the PNG header but truncate the image data.
+    idat_position = png_bytes.index(b"IDAT")
+    corrupted_bytes = png_bytes[:idat_position + 4 + 8]
+
+    # Verify that the test image can be identified,
+    # but cannot be decoded successfully.
+    with Image.open(
+        BytesIO(corrupted_bytes),
+        formats=("PNG",)
+    ) as image:
+
+        assert image.format == "PNG"
+
+        try:
+            image.load()
+        except OSError:
+            pass
+        else:
+            raise AssertionError(
+                "Expected corrupted image decoding to fail."
+            )
 
     response = client.post(
         "/predict",
-        files={"file": ("corrupted.png", corrupted_bytes, "image/png")}
+        files={
+            "file": (
+                "corrupted.png",
+                corrupted_bytes,
+                "image/png"
+            )
+        }
     )
 
     assert response.status_code == 400
@@ -196,7 +249,13 @@ with TestClient(app) as client:
 
     response = client.post(
         "/predict",
-        files={"file": ("animated.webp", buffer.getvalue(), "image/webp")}
+        files={
+            "file": (
+                "animated.webp",
+                buffer.getvalue(),
+                "image/webp"
+            )
+        }
     )
 
     assert response.status_code == 400
@@ -209,11 +268,19 @@ with TestClient(app) as client:
 
     # Excessive image resolution
     buffer = BytesIO()
-    Image.new("RGB", (6000, 5000)).save(buffer, format="PNG")
+
+    with Image.new("RGB", (6000, 5000)) as image:
+        image.save(buffer, format="PNG")
 
     response = client.post(
         "/predict",
-        files={"file": ("large.png", buffer.getvalue(), "image/png")}
+        files={
+            "file": (
+                "large.png",
+                buffer.getvalue(),
+                "image/png"
+            )
+        }
     )
 
     assert response.status_code == 400
@@ -229,7 +296,13 @@ with TestClient(app) as client:
 
     response = client.post(
         "/predict",
-        files={"file": ("oversized.png", oversized_bytes, "image/png")}
+        files={
+            "file": (
+                "oversized.png",
+                oversized_bytes,
+                "image/png"
+            )
+        }
     )
 
     assert response.status_code == 413
@@ -249,7 +322,9 @@ with TestClient(app) as client:
         with image_path.open("rb") as image:
             response = client.post(
                 "/predict",
-                files={"file": ("sample_image.png", image, "image/png")}
+                files={
+                    "file": ("sample_image.png", image, "image/png")
+                }
             )
 
         assert response.status_code == 500
@@ -289,31 +364,40 @@ with TestClient(app) as client:
     print("PASSED: Lock recovery after inference failure")
 
 
-
     # Oversized request body
     oversized_body = b"x" * (12 * 1024 * 1024)
 
     response = client.post(
         "/predict",
         files={
-            "file": ("large.png", oversized_body, "image/png")
+            "file": (
+                "large.png",
+                oversized_body,
+                "image/png"
+            )
         }
     )
 
     assert response.status_code == 413
-    assert "Image exceeds the maximum file size of 10 MiB." not in response.text
+
+    assert (
+        "Image exceeds the maximum file size of 10 MiB."
+        not in response.text
+    )
 
     print("PASSED: Oversized request body")
 
 
-    #Server overload rejection
+    # Server overload rejection
     semaphore = app.state.prediction_slots
     acquired = 0
 
     try:
         for _ in range(MAX_CONCURRENT_REQUESTS):
             if not semaphore.acquire(blocking=False):
-                raise AssertionError("Expected a free prediction slot.")
+                raise AssertionError(
+                    "Expected a free prediction slot."
+                )
 
             acquired += 1
 
@@ -326,12 +410,12 @@ with TestClient(app) as client:
             )
 
         assert response.status_code == 503
-
         assert response.json() == {
             "detail": "Server is busy. Please try again later."
         }
 
         response = client.get("/health")
+
         assert response.status_code == 200
 
     finally:
@@ -340,8 +424,8 @@ with TestClient(app) as client:
 
     print("PASSED: Server overload rejection")
 
-    #Recovery after overload
 
+    # Recovery after server overload
     with image_path.open("rb") as image:
         response = client.post(
             "/predict",
@@ -365,7 +449,4 @@ with TestClient(app) as client:
 
     print("PASSED: Recovery after server overload")
 
-    print("\nAll API tests passed.")
-
-
-
+    print("\nAll 19 API tests passed.")

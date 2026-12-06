@@ -11,7 +11,7 @@ from .exceptions import InvalidImageError, InferenceError
 
 MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
-SUPPORTED_FORMATS = {"JPEG", "PNG", "WEBP"}
+SUPPORTED_FORMATS = ("JPEG", "PNG", "WEBP")
 
 
 class ImageDetector:
@@ -37,7 +37,8 @@ class ImageDetector:
 
         self.classifier = keras.models.load_model(
             self.artifact_dir / "experiment_d_best.keras",
-            compile=False
+            compile=False,
+            safe_mode=True
         )
 
         self.threshold = self.config["threshold"]
@@ -52,16 +53,19 @@ class ImageDetector:
             raise InvalidImageError("Image exceeds the maximum file size.")
 
         try:
-            with Image.open(BytesIO(image_bytes)) as image:
+            with Image.open(
+                    BytesIO(image_bytes),
+                    formats=SUPPORTED_FORMATS
+            ) as image:
 
                 if image.format not in SUPPORTED_FORMATS:
                     raise InvalidImageError("Unsupported image format.")
 
-                if getattr(image, "n_frames", 1) != 1:
-                    raise InvalidImageError("Animated images are not supported.")
-
                 if image.width * image.height > MAX_IMAGE_PIXELS:
                     raise InvalidImageError("Image resolution is too large.")
+
+                if getattr(image, "n_frames", 1) != 1:
+                    raise InvalidImageError("Animated images are not supported.")
 
                 image = image.convert("RGB")
 
@@ -76,8 +80,15 @@ class ImageDetector:
                     progressive=self.config["jpeg_progressive"]
                 )
 
-        except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
-            raise InvalidImageError("Invalid or corrupted image.") from exc
+        except UnidentifiedImageError as exc:
+            raise InvalidImageError(
+                "Unsupported or invalid image format."
+            ) from exc
+
+        except (OSError, Image.DecompressionBombError) as exc:
+            raise InvalidImageError(
+                "Invalid or corrupted image."
+            ) from exc
 
         decoded = tf.io.decode_jpeg(buffer.getvalue(), channels=3)
 

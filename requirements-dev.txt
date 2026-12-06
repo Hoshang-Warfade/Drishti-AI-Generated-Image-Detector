@@ -2,6 +2,7 @@
 
 # Testing dependencies
 httpx2==2.16.0
+httpx==0.29.0
 
 # Development dependencies
 watchfiles==1.3.0
