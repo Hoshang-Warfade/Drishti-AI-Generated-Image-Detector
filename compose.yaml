@@ -1,0 +1,73 @@
+name: drishti
+
+services:
+  backend:
+    image: drishti-backend:v2
+
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+
+    volumes:
+      - type: bind
+        source: ./artifacts
+        target: /app/artifacts
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: volume
+        source: clip-cache
+        target: /home/drishti/.cache
+
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 240s
+
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    cap_drop:
+      - ALL
+      
+  frontend:
+    image: drishti-frontend:v2
+
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    security_opt:
+      - no-new-privileges:true
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  clip-cache:
+    external: true
+    name: drishti-clip-cache

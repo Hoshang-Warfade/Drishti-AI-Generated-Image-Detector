@@ -6,14 +6,24 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import json
 import httpx
 from PIL import Image
 
 
 API_URL = "http://localhost:5173/api"
 
-EXPECTED_SCORE = 0.0008172406814992428
-EXPECTED_LABEL = "Real"
+REFERENCE_OUTPUT = json.loads(
+    (
+        Path(__file__).resolve().parents[1]
+        / "artifacts"
+        / "reference_test"
+        / "expected_output.json"
+    ).read_text(encoding="utf-8")
+)
+
+EXPECTED_SCORE = REFERENCE_OUTPUT["ai_score"]
+EXPECTED_LABEL = REFERENCE_OUTPUT["label"]
 
 CONCURRENT_REQUESTS = 10
 REQUEST_TIMEOUT = 60

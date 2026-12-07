@@ -1,0 +1,28 @@
+# Exclude everything by default
+**
+
+# Frontend build configuration
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+
+# Frontend source and public assets
+!frontend/src/
+!frontend/src/**
+!frontend/public/
+!frontend/public/**
+
+# Nginx configuration
+!deploy/nginx/drishti.conf
+
+# Explicit exclusions
+**/node_modules/
+**/dist/
+**/.env*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/credentials.json
+**/kaggle.json
