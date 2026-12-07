@@ -141,6 +141,7 @@ jobs:
           ready=0
 
           for attempt in $(seq 1 180); do
+            echo "Checking service readiness: attempt $attempt/180"
             if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 \
               && curl -fsS http://127.0.0.1:5173/ >/dev/null 2>&1
             then
