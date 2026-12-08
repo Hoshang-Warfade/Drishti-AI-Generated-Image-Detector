@@ -1,0 +1,15 @@
+# Exclude everything by default
+**
+
+# Include backend source and dependencies
+!requirements.txt
+!backend/
+!backend/__init__.py
+!backend/app/
+!backend/app/**/*.py
+
+# Exclude sensitive files and caches
+**/.env*
+**/*.pem
+**/*.key
+**/__pycache__/

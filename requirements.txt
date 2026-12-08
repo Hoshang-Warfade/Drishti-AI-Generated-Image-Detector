@@ -13,3 +13,8 @@ python-multipart==0.0.34
 
 # Security-patched transitive dependency
 filelock==4.3.0
+
+
+# Security-pinned dependencies
+urllib3==2.8.0
+setuptools==84.2.1

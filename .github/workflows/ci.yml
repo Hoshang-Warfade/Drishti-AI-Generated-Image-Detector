@@ -1,0 +1,294 @@
+name: Drishti CI
+
+on:
+  push:
+    branches: [main]
+
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drishti-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  backend:
+    name: Backend and ML checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+
+      - name: Install test environment
+        run: |
+          python -m venv .venv
+
+          .venv/bin/python -m pip install --upgrade pip==26.3
+
+          .venv/bin/python -m pip install -r requirements-dev.txt
+
+          .venv/bin/python -m pip check
+
+          .venv/bin/python -m compileall -q backend scripts
+
+      - name: Fetch pinned model artifacts
+        run: python -m scripts.model_release fetch
+
+      - name: Model regression and application tests
+        run: |
+          for test in \
+            verify_clip \
+            verify_mlp \
+            verify_inference \
+            verify_detector \
+            verify_validation \
+            verify_numerical \
+            verify_api \
+            verify_concurrency
+          do
+            echo "Running $test"
+
+            .venv/bin/python -m "scripts.$test"
+
+            echo "PASS: $test"
+          done
+
+      - name: Mixed-image concurrency
+        run: |
+          .venv/bin/python - <<'PY'
+          import os
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+
+          root = Path(os.environ["RUNNER_TEMP"])
+
+          a = Image.new("RGB", (320, 240), (25, 70, 150))
+
+          ImageDraw.Draw(a).ellipse(
+              (30, 30, 210, 210),
+              fill=(255, 190, 20)
+          )
+
+          a.save(root / "drishti-test-a.png")
+
+          b = Image.new("RGB", (240, 320), (240, 240, 240))
+
+          draw = ImageDraw.Draw(b)
+
+          for x in range(0, 240, 24):
+              draw.rectangle(
+                  (x, 0, x + 11, 319),
+                  fill=(20, 20, 20)
+              )
+
+          b.save(root / "drishti-test-b.png")
+          PY
+
+          .venv/bin/python -m scripts.verify_concurrency_mixed \
+            "$RUNNER_TEMP/drishti-test-a.png" \
+            "$RUNNER_TEMP/drishti-test-b.png"
+
+      - name: Vite development proxy integration
+        shell: bash
+        run: |
+          .venv/bin/python -m uvicorn backend.app.main:app \
+            --host 127.0.0.1 \
+            --port 8000 \
+            --workers 1 \
+            > "$RUNNER_TEMP/drishti-api.log" 2>&1 &
+
+          api_pid=$!
+
+          cleanup() {
+            result=$?
+
+            if [ "$result" -ne 0 ]; then
+              tail -n 60 "$RUNNER_TEMP/drishti-api.log" || true
+              docker logs drishti-vite-ci --tail 60 || true
+            fi
+
+            docker rm -f drishti-vite-ci >/dev/null 2>&1 || true
+
+            kill "$api_pid" 2>/dev/null || true
+          }
+
+          trap cleanup EXIT
+
+          docker run -d \
+            --name drishti-vite-ci \
+            --network host \
+            -v "$PWD/frontend:/app" \
+            -w /app \
+            node:22-bookworm-slim \
+            sh -ec 'npm ci && npm run dev -- --host 127.0.0.1 --port 5173 --strictPort'
+
+          ready=0
+
+          for attempt in $(seq 1 180); do
+            echo "Checking service readiness: attempt $attempt/180"
+            if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:5173/ >/dev/null 2>&1
+            then
+              ready=1
+              break
+            fi
+
+            sleep 2
+          done
+
+          test "$ready" -eq 1
+
+          .venv/bin/python -m scripts.verify_frontend_integration \
+            artifacts/reference_test/sample_image.png
+
+      - name: Audit Python dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+
+          "$RUNNER_TEMP/audit/bin/pip" install pip-audit==2.10.1
+
+          "$RUNNER_TEMP/audit/bin/pip-audit" \
+            --strict \
+            --path "$PWD/.venv/lib/python3.13/site-packages"
+
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install, lint, build and audit
+        run: |
+          docker run --rm \
+            -v "$PWD/frontend:/app" \
+            -w /app \
+            node:22-bookworm-slim \
+            sh -ec '
+              npm ci
+
+              npm run lint
+              echo "PASS: Frontend lint"
+
+              npm run build
+              echo "PASS: Frontend build"
+
+              npm audit --audit-level=high
+              echo "PASS: Frontend vulnerability audit"
+            '
+
+
+  security:
+    name: Repository security checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan Git history for secrets
+        run: |
+          docker run --rm \
+            --network none \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/repo:ro" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:b109bc5f8f76a38196a3e413704fc5b9e3c32360bce4e4b603bd6f45b3721dbb \
+            git --redact --log-opts="--all" /repo
+
+          echo "PASS: Repository secret scan"
+
+      - name: Validate Docker Compose
+        run: |
+          docker compose config --quiet
+
+          echo "PASS: Docker Compose configuration"
+
+
+  deployment:
+    name: Docker and Nginx integration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+
+      - name: Fetch model and install HTTP test dependencies
+        run: |
+          python -m scripts.model_release fetch
+
+          python -m pip install httpx==0.29.0
+
+      - name: Build both Docker images
+        run: docker compose build
+
+      - name: Initialize CLIP cache volume
+        run: |
+          docker volume create drishti-clip-cache
+
+          docker run --rm --user 0 \
+            --mount type=volume,source=drishti-clip-cache,target=/home/drishti/.cache \
+            drishti-backend:v2 \
+            chown 10001:10001 /home/drishti/.cache
+
+      - name: Start and validate services
+        run: |
+          docker compose up -d --no-build --wait --wait-timeout 360
+
+          docker compose ps
+
+          docker compose exec -T frontend nginx -t
+
+      - name: Nginx and end-to-end regression tests
+        run: |
+          python -m scripts.verify_nginx --require-csp
+
+      - name: Connection limiting and recovery
+        run: |
+          python -m scripts.verify_connection_limit
+
+          docker compose logs --no-color frontend | \
+            grep -F 'limiting connections by zone "connections_per_ip"'
+
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100
+
+      - name: Stop services
+        if: always()
+        run: docker compose down
