@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Drishti DuckDNS IP Updates
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+Unit=drishti-dns.service
+
+[Install]
+WantedBy=timers.target

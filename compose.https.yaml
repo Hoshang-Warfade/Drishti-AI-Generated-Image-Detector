@@ -1,0 +1,27 @@
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:80:8080"
+      - "127.0.0.1:443:8443"
+
+    volumes:
+      - type: bind
+        source: ./deploy/nginx/drishti-https.conf
+        target: /etc/nginx/conf.d/default.conf
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /etc/letsencrypt/live/drishti-ai-image-detector.duckdns.org
+        target: /etc/letsencrypt/live/drishti-ai-image-detector.duckdns.org
+        read_only: true
+        bind:
+          create_host_path: false
+
+      - type: bind
+        source: /etc/letsencrypt/archive/drishti-ai-image-detector.duckdns.org
+        target: /etc/letsencrypt/archive/drishti-ai-image-detector.duckdns.org
+        read_only: true
+        bind:
+          create_host_path: false

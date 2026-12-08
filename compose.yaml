@@ -3,6 +3,7 @@ name: drishti
 services:
   backend:
     image: drishti-backend:v2
+    restart: unless-stopped
 
     build:
       context: .
@@ -46,6 +47,7 @@ services:
       
   frontend:
     image: drishti-frontend:v2
+    restart: unless-stopped
 
     build:
       context: .
