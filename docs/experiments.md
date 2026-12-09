@@ -371,20 +371,24 @@ These findings guided the development of the final mixed-distribution model used
 
 ## 12. Research Notebooks
 
-The following Kaggle notebooks contain the experimental implementations and recorded findings.
+A consolidated walkthrough of the complete research journey
+is available on Kaggle:
 
-| Notebook | Purpose |
-|---|---|
-| GenImage Evaluation and Multigen-Preparation | Dataset construction and integrity checks |
-| AI Image Detector Model Training | Experiments A, B and C |
-| Controlled Preprocessing & Robustness Experiments | Experiments A2, B2 and C2 |
-| AI Image Detector - Final Held-Out Evaluation | Comparison of six trained classifiers |
-| Dataset Preparation - GenImage Multi-Generator C3 | C3 dataset preparation |
-| Experiment C3 - Multi-Generator CLIP with MLP Head | C3 training and evaluation |
-| CLIP Ablation Study - Experiments C4, C5 and C6 | Classifier, dataset size and diversity analysis |
-| Final C3 - All-Generator Evaluation and Selective | Broader evaluation and selective classification |
+[Drishti - AI Image Detection Research Journey](https://www.kaggle.com/code/hoshangwarfade/drishti-ai-image-detection-research-journey)
 
-The historical test datasets were examined during successive development stages. Results from repeated evaluations are therefore treated as exploratory comparisons rather than independent estimates of final model performance.
+The notebook documents dataset preparation, experimental
+methodology, pseudocode, comparative results, failure analysis
+and final model selection.
+
+The original experimental notebooks and associated datasets
+remain private because historical versions contain third-party
+data and intermediate research artifacts whose redistribution
+permissions have not been fully established.
+
+The historical test datasets were examined during successive
+development stages. Results from repeated evaluations are
+therefore treated as exploratory comparisons rather than
+independent estimates of final model performance.
 
 ## 13. References
 

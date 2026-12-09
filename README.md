@@ -124,6 +124,14 @@ Experiment D was selected because it provided the best overall balance across th
 
 The complete research journey, including the initial experiments and ablation study, is available in [Model Experiments](docs/experiments.md).
 
+### Research Journey
+
+The complete machine learning research journey, including dataset
+preparation, experimental methodology, pseudocode, comparative results,
+failure analysis and final model selection, is documented on Kaggle.
+
+[Explore the Drishti Research Journey on Kaggle](https://www.kaggle.com/code/hoshangwarfade/drishti-ai-image-detection-research-journey)
+
 ### Final Model
 
 | Property | Configuration |
