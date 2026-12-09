@@ -1,52 +1,73 @@
-# Dataset Documentation
+# Dataset Preparation
 
-## 1. Dataset Overview
+## 1. Overview
 
-**Dataset:** GenImage  
-**Official source:** https://github.com/GenImage-Dataset/GenImage  
-**Community-hosted conversion:** https://huggingface.co/datasets/nebula/GenImage-arrow  
-**Training generator:** Stable Diffusion 1.4  
-**Preparation environment:** Kaggle  
-**Private prepared dataset:** https://www.kaggle.com/datasets/hoshangwarfade/genimage-sd14-balanced-5k-subset
+The main objective of dataset preparation was to build an image classifier that could recognize AI-generated images from different generators.
 
-GenImage is a dataset designed to support AI-generated image detection research. It contains real images and synthetic images produced by several generative models.
+I started with a small, balanced subset of GenImage and gradually expanded the training data based on the results of successive experiments. The final dataset combines images from older and modern generators along with real images from different sources.
 
-We selected the Stable Diffusion 1.4 configuration to establish an initial real-versus-generated image classification baseline. Other generator configurations will be considered for generalization testing.
+All dataset preparation was carried out using Kaggle.
 
-The prepared image dataset is stored separately from this GitHub repository.
+## 2. Dataset Sources
 
-### Licensing and attribution
+### GenImage
 
-The prepared subset is derived from GenImage and was accessed through a community-hosted Hugging Face conversion.
+GenImage is a large-scale benchmark developed for AI-generated image detection. It contains real images and generated images from multiple image-generation models.
 
-The original GenImage repository is the authoritative reference for its usage conditions. The derived subset is currently private and must not be assumed to have unrestricted redistribution rights.
+- Authors: Mingjian Zhu, Hanting Chen, Qiangyu Yan, Xudong Huang, Guanyu Lin, Wei Li, Zhijun Tu, Hailin Hu, Jie Hu and Yunhe Wang.
+- Research organization: Huawei Noah's Ark Lab.
+- Official repository: https://github.com/GenImage-Dataset/GenImage
+- Research paper: https://arxiv.org/abs/2306.08571
+- Community-hosted conversion: https://huggingface.co/datasets/nebula/GenImage-arrow
 
-Its source and applicable licensing restrictions must be retained when the dataset is used or shared.
+I selected GenImage because its generator-specific subsets allowed me to evaluate both same-generator and cross-generator classification performance.
 
-## 2. Why GenImage?
+The complete dataset was too large for the available storage and computing resources. I therefore used the community-hosted Hugging Face conversion, which allowed me to collect selected images through streaming.
 
-Our objective is not simply to measure performance on randomly divided real and generated images.
+### TerraVis
 
-We also want to investigate whether a detector trained using examples from one generator can recognize images produced by a different generator.
+TerraVis is a research dataset developed to evaluate the visual consistency of AI-generated images with real-world knowledge.
 
-GenImage was selected because its generator-specific configurations support these two evaluation scenarios:
+- Authors: Shuai Fu, Jing Gu, Jian Zhou, Zicheng Duan, Gengze Zhou and Qi Wu.
+- Official repository: https://github.com/ShyFoo/TerraVis
+- Dataset: https://huggingface.co/datasets/ShyFoo/TerraVis-Annotations
+- Research paper: https://arxiv.org/abs/2610.02959
 
-1. **Same-generator evaluation:** Testing on previously unseen images from the generator used during training.
-2. **Cross-generator evaluation:** Testing on generated images from a generator not used during training.
+The dataset contains 4,500 synthetic images generated from 900 prompts using five modern image generators.
 
-Cross-generator evaluation matters because a classifier may learn artifacts specific to its training generator or dataset rather than generalizable differences.
+I used a subset of these images to improve the detector's coverage of modern image-generation models.
 
-GenImage does not eliminate dataset bias or guarantee real-world generalization.
+### DIV2K
 
-## 3. Dataset Access
+DIV2K contains high-resolution images originally collected for image super-resolution research.
 
-The official GenImage distribution contains large multipart archives. Downloading the complete dataset was impractical within our initial time and storage constraints.
+The dataset was developed by Radu Timofte, Eirikur Agustsson, Shuhang Gu, Jiqing Wu, Andrey Ignatov and Luc Van Gool.
 
-We therefore used the community-hosted Arrow conversion:
+- Official website: https://data.vision.ee.ethz.ch/cvl/DIV2K/
 
-`nebula/GenImage-arrow`
+I used DIV2K to introduce an additional real-image source instead of relying entirely on GenImage for real photographs.
 
-The training configuration was accessed using Hugging Face streaming:
+### AI Detector Arena
+
+AI Detector Arena is an independent benchmark for evaluating AI-generated image detectors.
+
+- Maintainer: AI Detector Arena
+- Benchmark version: v0.1
+- Repository: https://github.com/AI-Detect-Arena/benchmark-dataset
+- Dataset: https://huggingface.co/datasets/aidetectarena/ai-image-detector-benchmark
+- DOI: https://doi.org/10.5281/zenodo.18620634
+
+I used this benchmark for evaluation only, not for training.
+
+It provided a broader collection of real and generated images for comparing the classifiers.
+
+## 3. Initial Single-Generator Dataset
+
+I started with the Stable Diffusion 1.4 configuration of GenImage to establish a controlled baseline.
+
+### Streaming access
+
+The dataset was accessed using the Hugging Face datasets library.
 
 ```python
 from datasets import load_dataset
@@ -59,98 +80,41 @@ train_stream = load_dataset(
 )
 ```
 
-The inspected training manifest reported:
+The inspected source configuration contained 323,997 records distributed across 189 Arrow shards.
 
-| Property | Value |
-|---|---:|
-| Total records | 323,997 |
-| Real images | 162,000 |
-| Generated images | 161,997 |
-| Arrow shards | 189 |
+Instead of downloading the entire configuration, I collected a balanced subset of 5,000 images.
 
-Streaming allowed us to retrieve records progressively rather than downloading the entire source training configuration.
+### Dataset distribution
 
-The source records provided image bytes and associated metadata, including paths, labels, dimensions, generator identifiers and MD5 hashes.
-
-## 4. Prepared Dataset
-
-We collected 5,000 images from the published Stable Diffusion 1.4 training configuration.
-
-The completed subset has the following distribution:
-
-| Split | Real | Generated | Total |
+| Split | Real | AI-generated | Total |
 |---|---:|---:|---:|
 | Training | 2,000 | 2,000 | 4,000 |
 | Validation | 500 | 500 | 1,000 |
-| **Total** | **2,500** | **2,500** | **5,000** |
+| Total | 2,500 | 2,500 | 5,000 |
 
-Both subsets were created from the source training configuration.
+Both subsets were collected from the published training configuration. The published test configuration was kept separate.
 
-The published test configuration was not used to construct these training and validation subsets.
+This dataset was used for the initial single-generator experiments, including Experiments A and C.
 
-### Class labels
+### Sampling procedure
 
-The community-hosted conversion uses:
+I used a fixed random seed of 42 and a streaming shuffle buffer of 256 records.
 
-- `0`: Real image
-- `1`: AI-generated image
+Images were assigned to training and validation using an initial 80:20 selection ratio. Class-specific counters ensured that the required number of real and generated images was collected for each split.
 
-The inspected Stable Diffusion 1.4 configuration uses generator ID `4`.
+Before collecting the complete subset, I tested the streaming, sampling and image-saving procedures using smaller samples.
 
-## 5. Sampling Method
+### Duplicate prevention
 
-### Initial experiments
+For each selected image, I calculated an MD5 hash from its original encoded bytes and compared it with the hash supplied by the source dataset.
 
-Before collecting the final subset, we performed two small pilots:
+A shared collection of accepted hashes prevented the same encoded image from being selected more than once across training and validation.
 
-- A balanced, metadata-only sample of 100 records to verify streaming and sampling logic.
-- A 20-image storage pilot to verify image saving and CSV manifest creation.
+The original image bytes were preserved during collection.
 
-We also tested shuffled streaming before scaling up collection.
+## 4. Dataset Organization
 
-The pilots were development checks, not additional training or validation subsets.
-
-### Final collection procedure
-
-The source training stream was shuffled using:
-
-```python
-SEED = 42
-BUFFER_SIZE = 256
-
-shuffled_stream = train_stream.shuffle(
-    seed=SEED,
-    buffer_size=BUFFER_SIZE
-)
-```
-
-The shuffle operation used a fixed seed and a buffer of 256 records.
-
-Eligible images were assigned to training or validation using a seeded random-number generator with initial selection weights of 80% and 20%.
-
-Class-specific capacity checks prevented further assignment to a split once its target for that class was reached. This produced the exact balanced distribution shown above.
-
-### Duplicate handling
-
-The collection process independently calculated an MD5 hash from each selected image's original encoded bytes.
-
-The calculated hash was compared against the hash supplied by the source dataset.
-
-A shared set of accepted hashes prevented the same MD5 hash from being accepted more than once across training and validation.
-
-Image bytes were saved directly without intentional resizing or recompression.
-
-### Reproducibility limitations
-
-The fixed seed supports reproducibility when the dataset contents, source ordering, library behavior and collection procedure remain consistent.
-
-However, buffer-based streaming shuffle does not guarantee a perfectly uniform random sample across the full source dataset.
-
-The saved manifests provide the definitive record of which images were actually selected.
-
-## 6. Directory Structure and Manifests
-
-The prepared dataset uses the following structure:
+The initial dataset was organized as follows:
 
 ```text
 genimage_sd14_v1/
@@ -164,99 +128,436 @@ genimage_sd14_v1/
 └── val_manifest.csv
 ```
 
-Each manifest contains these columns:
+Each manifest recorded the following information:
 
-| Column | Description |
+| Field | Description |
 |---|---|
-| `original_path` | Original source dataset path |
+| `original_path` | Original source image path |
 | `local_path` | Relative path within the prepared dataset |
 | `split` | Training or validation |
 | `label` | Binary class label |
-| `generator` | Source generator identifier |
-| `md5` | MD5 hash calculated from the encoded image bytes |
+| `generator` | Generator identifier |
+| `md5` | Image hash |
 | `width` | Original image width |
 | `height` | Original image height |
 
-Relative paths allow the dataset to be mounted in different environments without storing machine-specific absolute paths.
+Using relative paths allowed me to reuse the datasets across different Kaggle notebooks.
 
-## 7. Data Integrity Verification
+The prepared dataset passed checks for image counts, class balance, missing files, missing metadata, duplicate hashes and ZIP archive integrity.
 
-The completed dataset was checked before being preserved.
+The dataset was preserved privately on Kaggle.
 
-| Check | Verified result |
+[GenImage SD1.4 - Balanced 5K Subset](https://www.kaggle.com/datasets/hoshangwarfade/genimage-sd14-balanced-5k-subset)
+
+## 5. Initial Multi-Generator Dataset
+
+Experiment B was introduced to investigate whether training on multiple image generators could improve generalization.
+
+I retained the original real-image subsets and changed the generated-image distribution to include Stable Diffusion 1.4, BigGAN and VQDM.
+
+| Image source | Training | Validation |
+|---|---:|---:|
+| Real images | 2,000 | 500 |
+| Stable Diffusion 1.4 | 667 | 167 |
+| BigGAN | 667 | 167 |
+| VQDM | 666 | 166 |
+| Total | 4,000 | 1,000 |
+
+Keeping the dataset size unchanged allowed me to investigate the effect of introducing generator diversity without increasing the total number of training images.
+
+The training and validation manifests passed exact-duplicate and cross-split overlap checks.
+
+## 6. Held-Out Evaluation Datasets
+
+To evaluate generalization, I prepared three balanced evaluation datasets from the published GenImage test configurations.
+
+| Evaluation dataset | Real | AI-generated | Total |
+|---|---:|---:|---:|
+| Stable Diffusion 1.4 | 500 | 500 | 1,000 |
+| ADM | 500 | 500 | 1,000 |
+| Midjourney | 500 | 500 | 1,000 |
+
+Stable Diffusion 1.4 was represented in the training data, while ADM and Midjourney were unseen generators.
+
+The three evaluation datasets shared the same pool of 500 real images. This resulted in 3,000 evaluation records representing 2,000 distinct image files.
+
+Using the same real-image pool helped keep the real-image distribution consistent when comparing performance across generators.
+
+The evaluation images were protected from subsequent training-data collection through hash-based exclusion checks.
+
+These datasets were used to compare the initial six models and the later CLIP-based experiments.
+
+Detailed results are available in [experiments.md](experiments.md).
+
+## 7. Original C3 Dataset
+
+Based on the initial evaluation results, I prepared a larger multi-generator dataset for Experiment C3.
+
+The objective was to improve cross-generator detection by combining a larger training dataset with an MLP classifier.
+
+### Training distribution
+
+| Source configuration | Real | AI-generated | Total |
+|---|---:|---:|---:|
+| Stable Diffusion 1.4 | 1,667 | 1,667 | 3,334 |
+| BigGAN | 1,667 | 1,667 | 3,334 |
+| VQDM | 1,666 | 1,666 | 3,332 |
+| Total | 5,000 | 5,000 | 10,000 |
+
+### Validation distribution
+
+| Source configuration | Real | AI-generated | Total |
+|---|---:|---:|---:|
+| Stable Diffusion 1.4 | 167 | 167 | 334 |
+| BigGAN | 167 | 167 | 334 |
+| VQDM | 166 | 166 | 332 |
+| Total | 500 | 500 | 1,000 |
+
+The generated images were distributed approximately equally across the three generators.
+
+### Collection and integrity checks
+
+I collected each generator group separately using Hugging Face streaming.
+
+The collection process excluded protected evaluation images, previously reserved validation images and duplicate image identities.
+
+After collection, I verified all 11,000 saved images.
+
+| Verification | Result |
+|---|---:|
+| Training images | 10,000 |
+| Validation images | 1,000 |
+| Duplicate hashes | 0 |
+| Duplicate source paths | 0 |
+| Protected hash overlaps | 0 |
+| Protected source-path overlaps | 0 |
+| Missing image files | 0 |
+| MD5 mismatches | 0 |
+| Images failing Pillow integrity verification | 0 |
+
+The completed dataset was preserved as a private Kaggle Dataset.
+
+[GenImage C3 Multi-Generator 11K](https://www.kaggle.com/datasets/hoshangwarfade/genimage-c3-multigen-11k-v1)
+
+### Ablation datasets
+
+Additional training configurations were used to study the effects of dataset size and generator diversity.
+
+| Experiment | Training images | Generated-image sources |
+|---|---:|---|
+| C4 | 4,000 | SD1.4 |
+| C5 | 4,000 | SD1.4, BigGAN, VQDM |
+| C6 | 10,000 | SD1.4 |
+
+These experiments are discussed in [experiments.md](experiments.md).
+
+## 8. Modern Multi-Generator Dataset
+
+Although Original C3 performed well on several older generators, further evaluation showed that its detection performance on modern generated images needed improvement.
+
+I prepared a new dataset using synthetic images from TerraVis and real images from GenImage and DIV2K.
+
+### TerraVis source distribution
+
+The original TerraVis dataset contains:
+
+| Generator | Available images |
+|---|---:|
+| GPT Image 1.5 | 900 |
+| Qwen-Image-2512 | 900 |
+| Stable Diffusion 3.5 Large | 900 |
+| FLUX.2 Dev | 900 |
+| Gemini 3 Pro Image | 900 |
+| Total | 4,500 |
+
+The images are based on two source-prompt benchmarks:
+
+| Benchmark | Prompts | Generated images |
+|---|---:|---:|
+| COCO-T2I | 100 | 500 |
+| GenAI-Bench | 800 | 4,000 |
+| Total | 900 | 4,500 |
+
+Each prompt has one generated image from each of the five generators.
+
+### Generator separation
+
+I selected three generators for training and in-distribution validation.
+
+| Generator | Experimental usage |
 |---|---|
-| Training image count | 4,000 |
-| Validation image count | 1,000 |
-| Total image count | 5,000 |
-| Training class distribution | 2,000 per class |
-| Validation class distribution | 500 per class |
-| Missing metadata | 0 |
-| Missing referenced image files | 0 |
-| Repeated MD5 hashes | 0 |
+| GPT Image 1.5 | Training and ID validation |
+| Qwen-Image-2512 | Training and ID validation |
+| Stable Diffusion 3.5 Large | Training and ID validation |
+| FLUX.2 Dev | Out-of-distribution validation |
+| Gemini 3 Pro Image | Additional test evaluation |
 
-The dataset was subsequently packaged in a ZIP archive containing all 5,000 images and both manifests.
+FLUX and Gemini were excluded from classifier training.
 
-ZIP integrity verification passed.
+### Prompt-level separation
 
-The private Kaggle Dataset page also displayed the expected total of 5,002 files: 2,500 PNG images, 2,500 JPEG images and two CSV manifests.
+Since the same prompts were used across multiple generators, separating images only by generator was not sufficient to prevent content overlap.
 
-These checks establish basic collection integrity. They do not prove that every image is decodable, that all labels are correct or that visually similar images are absent.
+I grouped the images using their benchmark and prompt identifiers before assigning them to experimental partitions.
 
-## 8. Storage and Access
+| Partition | Prompt groups | Generators per prompt | AI images |
+|---|---:|---:|---:|
+| Training | 500 | 3 | 1,500 |
+| ID validation | 100 | 3 | 300 |
+| OOD validation | 150 | 1 | 150 |
+| Final test | 150 | 1 | 150 |
+| Total | 900 | - | 2,100 |
 
-The prepared subset is stored as a private Kaggle Dataset:
+The prompt allocation was deterministic and stratified by the source benchmark.
 
-https://www.kaggle.com/datasets/hoshangwarfade/genimage-sd14-balanced-5k-subset
+No recorded prompt group was shared across the experimental partitions.
 
-Its displayed size is approximately 1.3 GiB.
+This reduced the possibility of evaluating generated images based on prompts already represented in training.
 
-Training notebooks can attach this dataset directly through Kaggle's input interface.
+### Final modern dataset distribution
 
-Because Kaggle may mount datasets under different directory structures, the actual manifest location should be inspected before constructing image paths.
+| Split | GenImage real | DIV2K real | TerraVis AI | Total |
+|---|---:|---:|---:|---:|
+| Training | 1,000 | 500 | 1,500 | 3,000 |
+| ID validation | 300 | 0 | 300 | 600 |
+| FLUX OOD validation | 0 | 150 | 150 | 300 |
+| Gemini test | 0 | 150 | 150 | 300 |
+| Total | 1,300 | 800 | 2,100 | 4,200 |
 
-The prepared image files are not stored in GitHub.
+The real-image partitions were also checked for exact duplicates and overlap.
 
-Access to the private Kaggle Dataset requires appropriate account permissions.
+The resulting dataset contained 2,100 real images and 2,100 AI-generated images.
 
-## 9. Planned Evaluation Data
+This dataset was used for Improved C3.
 
-The training and validation subsets are complete. Evaluation data will be collected separately.
+## 9. Final Dataset - Experiment D
 
-| Evaluation | Proposed source | Planned distribution | Status |
-|---|---|---|---|
-| Same-generator | Published SD1.4 test configuration | 500 real, 500 generated | Pending |
-| Cross-generator | Published ADM test configuration | 500 real, 500 generated | Pending |
+Improved C3 increased detection performance on modern generators but performed poorly on several older generators.
 
-These counts are targets and may change if data access or leakage checks reveal problems.
+Rather than replacing one training distribution with another, I combined the Original C3 and modern training datasets.
 
-The same-generator test will measure performance on held-out Stable Diffusion 1.4 examples.
+### Cross-dataset overlap audit
 
-The cross-generator experiment will investigate performance on images generated by ADM, which is not used as the training generator.
+Before combining the datasets, I performed an exact-image fingerprint audit across the 11,000 original C3 images and 4,200 modern dataset images.
 
-Before evaluation, we must check for exact hash overlap with the collected training and validation subsets. We must also investigate possible reuse of real images or visually similar content across generator-specific configurations.
+| Comparison | Exact overlaps |
+|---|---:|
+| Original training and modern training | 1,100 |
+| Original training and modern ID validation | 200 |
+| Original validation and modern training | 0 |
+| Original validation and modern ID validation | 0 |
 
-The validation set will be used for model-development decisions. Final test sets must not be repeatedly used for threshold selection or model tuning.
+Some real images from Original C3 had been reused during modern dataset preparation.
 
-## 10. Known Dataset Limitations
+I removed the 1,100 duplicate training records and the 200 original training records that overlapped with modern validation.
 
-1. **Limited size:** The prepared subset contains 5,000 images rather than the complete source training dataset.
+This allowed me to preserve the modern training dataset and both validation distributions.
 
-2. **Single training generator:** Training on Stable Diffusion 1.4 does not establish performance on other image generators.
+### Final training distribution
 
-3. **Sampling limitations:** Streaming shuffle improves mixing but does not guarantee a uniformly random sample from the full source dataset.
+| Source | Real | AI-generated | Total |
+|---|---:|---:|---:|
+| Original dataset contribution | 3,700 | 5,000 | 8,700 |
+| Modern dataset contribution | 1,500 | 1,500 | 3,000 |
+| Total | 5,200 | 6,500 | 11,700 |
 
-4. **Near-duplicates:** MD5 identifies identical encoded bytes. Resized, recompressed, cropped or otherwise modified copies can have different hashes.
+### Validation datasets
 
-5. **Potential shortcuts:** Differences in image content, compression, dimensions or source processing could influence model predictions.
+| Dataset | Real | AI-generated | Total |
+|---|---:|---:|---:|
+| Original validation | 500 | 500 | 1,000 |
+| Modern validation | 300 | 300 | 600 |
+| Total | 800 | 800 | 1,600 |
 
-6. **Source conversion:** The prepared subset comes from a community-hosted conversion. Provenance and usage conditions should be checked against the original GenImage project.
+The two validation datasets were kept separate so that model selection could consider performance on both distributions.
 
-7. **Possible evaluation overlap:** Reused real images or closely related content across generator configurations could affect later evaluation if not investigated.
+The final overlap checks found no exact-byte duplication between the combined training dataset and either validation dataset.
 
-Results obtained from this dataset must not be presented as proof that the detector can determine the origin of arbitrary images.
+### Sample weighting
 
-## 11. Dataset Status
+The final training set was not balanced by class or dataset origin.
 
-**Completed:** Source inspection, streaming access, balanced collection, train/validation manifest creation, basic integrity checks and private dataset preservation.
+Instead of discarding additional images, I divided the training data into four groups:
 
-**Pending dataset-related work:** Complete image-decoding checks, acquire the held-out evaluation subsets, investigate cross-split and cross-generator overlap, and perform the planned robustness evaluation.
+- Original real images.
+- Original AI-generated images.
+- Modern real images.
+- Modern AI-generated images.
+
+I calculated sample weights using:
+
+```text
+sample_weight = total_training_samples / (4 * group_size)
+```
+
+| Training group | Images | Sample weight |
+|---|---:|---:|
+| Original real | 3,700 | 0.7905 |
+| Original AI-generated | 5,000 | 0.5850 |
+| Modern real | 1,500 | 1.9500 |
+| Modern AI-generated | 1,500 | 1.9500 |
+
+Each group contributed approximately 25% of the total sample weight.
+
+This allowed me to retain the available non-overlapping training images while preventing the larger groups from dominating the weighted training loss.
+
+The resulting 11,700-image dataset was used to train the final Experiment D classifier.
+
+## 10. Evaluation Datasets
+
+The classifiers were evaluated on several image distributions.
+
+| Dataset | Evaluation records | Purpose |
+|---|---:|---|
+| SD1.4 held-out | 1,000 | Same-generator evaluation |
+| ADM held-out | 1,000 | Cross-generator evaluation |
+| Midjourney held-out | 1,000 | Cross-generator evaluation |
+| GenImage 8K | 8,000 | Broader eight-generator evaluation |
+| AI Detector Arena v0.1 | 2,038 | Broader image-distribution evaluation |
+| FLUX OOD | 300 | Modern unseen-generator evaluation |
+| Gemini | 300 | Additional modern-generator evaluation |
+| Real-world pilot | 30 | Small practical evaluation |
+
+The GenImage 8K benchmark covered eight generator groups, with 500 real and 500 generated image records per group.
+
+The separate real-world pilot contained:
+
+| Image source | Images |
+|---|---:|
+| Real photographs | 15 |
+| GPT-generated images | 5 |
+| Gemini-generated images | 5 |
+| Microsoft-generated images | 5 |
+| Total | 30 |
+
+The historical benchmarks were examined during successive development stages. Their later results are treated as retrospective comparisons rather than untouched final test results.
+
+The 30-image pilot provided an additional practical comparison.
+
+Detailed model evaluation results are available in [training.md](training.md).
+
+## 11. Class Labels and Preprocessing
+
+The project uses the following binary label mapping:
+
+| Label | Class |
+|---|---|
+| 0 | Real |
+| 1 | AI-generated |
+
+During the initial experiments, I observed differences in image format and resolution between the real and generated images.
+
+Further experiments showed that JPEG recompression could significantly change the classifier's predictions.
+
+For the final model, I standardized image preprocessing using:
+
+1. RGB image conversion.
+2. JPEG encoding with quality 90.
+3. 4:4:4 chroma subsampling.
+4. The saved CLIP image converter.
+5. Extraction of a 512-dimensional CLIP embedding.
+
+The same preprocessing pipeline is used during final model development and application inference.
+
+This helps maintain consistency when processing images from different sources.
+
+## 12. Dataset Quality and Reproducibility
+
+I maintained dataset integrity through:
+
+- Fixed random seeds and deterministic sampling where applicable.
+- Balanced sampling during the initial experiments.
+- Source and split manifests.
+- Hash-based duplicate detection.
+- Protection of previously collected evaluation images.
+- Prompt-level and generator-level separation for TerraVis.
+- Cross-dataset overlap checks before Experiment D training.
+
+These checks helped reduce avoidable data leakage and made the experimental datasets easier to reproduce.
+
+Hash-based checks detect identical encoded images but cannot identify every cropped, resized or recompressed duplicate. Streaming sampling may also be influenced by the ordering of the source dataset.
+
+The saved manifests provide the record of the images selected for each experiment.
+
+## 13. Storage and Research Artifacts
+
+I kept the image datasets separate from the application repository because of their size and usage restrictions.
+
+Prepared datasets, intermediate embeddings and model-development artifacts were preserved privately on Kaggle.
+
+| Kaggle artifact | Purpose |
+|---|---|
+| GenImage SD1.4 - Balanced 5K Subset | Initial single-generator experiments |
+| GenImage Evaluation and Multi-Generator Dataset | Experiment B and held-out evaluation |
+| GenImage C3 Multi-Generator 11K | Original C3 dataset |
+| AI Image Detector Trained Models-v1 | Initial trained classifiers |
+| Final C3 Evaluation Artifacts | Broader evaluation results |
+| C3 Modern Multi-Generator Dataset 4.2K | Modern dataset |
+| C3 CLIP Embeddings 3.6K V1 | Cached training and ID-validation embeddings |
+| C3 Improved CLIP MLP Model V1 | Improved C3 classifier |
+| real_world_test_30 | Separate practical evaluation |
+
+The 3.6K embedding collection corresponds to the 3,000 training images and 600 ID-validation images from the modern dataset.
+
+The final Experiment D inference bundle was exported separately for application integration.
+
+## 14. Licensing and Attribution
+
+Drishti is a non-commercial educational project.
+
+The original datasets and prepared image collections are not distributed through this repository.
+
+Each dataset remains subject to its original usage conditions.
+
+| Dataset | Usage conditions |
+|---|---|
+| GenImage | CC BY-NC-SA 4.0 with additional conditions specified by the maintainers |
+| DIV2K | Academic research use only; image copyrights remain with the original owners |
+| TerraVis | Component-specific licensing and original image-generation model terms |
+| AI Detector Arena | Component-specific terms covering code, metadata and source images |
+
+Official usage conditions:
+
+- [GenImage](https://genimage-dataset.github.io/)
+- [DIV2K](https://data.vision.ee.ethz.ch/cvl/DIV2K/)
+- [TerraVis](https://huggingface.co/datasets/ShyFoo/TerraVis-Annotations)
+- [AI Detector Arena](https://github.com/AI-Detect-Arena/benchmark-dataset/blob/main/LICENSE)
+
+The privately prepared datasets combine material from multiple sources. They are not released under a new uniform dataset license.
+
+Clarification regarding public model-weight redistribution and hosted inference has been sought and remains pending.
+
+Credit for the original datasets belongs to their respective researchers, maintainers and image rights holders.
+
+## 15. References
+
+1. Zhu, M., Chen, H., Yan, Q., Huang, X., Lin, G., Li, W., Tu, Z., Hu, H., Hu, J., and Wang, Y. (2023).
+   GenImage: A Million-Scale Benchmark for Detecting AI-Generated Image.
+   Advances in Neural Information Processing Systems.
+
+   https://arxiv.org/abs/2306.08571
+
+2. Fu, S., Gu, J., Zhou, J., Duan, Z., Zhou, G., and Wu, Q. (2026).
+   TerraVis: Towards Evaluation of World-Grounded Visual Consistency in Text-to-Image Generation via MLLM Workflows.
+
+   https://arxiv.org/abs/2610.02959
+
+3. Agustsson, E., and Timofte, R. (2017).
+   NTIRE 2017 Challenge on Single Image Super-Resolution: Dataset and Study.
+   CVPR Workshops.
+
+   https://data.vision.ee.ethz.ch/cvl/DIV2K/
+
+4. Timofte, R., Agustsson, E., Van Gool, L., et al. (2017).
+   NTIRE 2017 Challenge on Single Image Super-Resolution: Methods and Results.
+   CVPR Workshops.
+
+5. AI Detector Arena (2026).
+   AI Detector Arena Benchmark Dataset, Version 0.1.
+
+   https://doi.org/10.5281/zenodo.18620634
+
+6. nebula. GenImage-arrow.
+   Community-hosted Hugging Face conversion of GenImage.
+
+   https://huggingface.co/datasets/nebula/GenImage-arrow

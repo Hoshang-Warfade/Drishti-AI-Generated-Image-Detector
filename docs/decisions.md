@@ -1,213 +1,277 @@
-# Project Decisions
+# Technical Decisions
 
-This file records the important decisions made during the project and why I made them.
+## Overview
 
-## 1. Dataset: GenImage
+During the development of Drishti, I made several technical decisions based on experimental results, available computing resources and application requirements.
 
-I selected GenImage because it contains both real and AI-generated images from different generators.
+This document explains the reasoning behind the main decisions made throughout model development, application development and deployment.
 
-This will allow me to evaluate the model on images from the same generator and later test whether it works on images from a different generator.
+## 1. Model Architecture
 
-## 2. Training Generator: Stable Diffusion 1.4
+### CLIP instead of EfficientNetB0
 
-I decided to start with Stable Diffusion 1.4 instead of training on multiple generators immediately.
+I initially experimented with both EfficientNetB0 and CLIP as pretrained feature extractors.
 
-This keeps the initial experiment simple. Once the baseline model is trained, I can test it on an unseen generator such as ADM.
+CLIP produced better classification results on the shared evaluation dataset and achieved stronger ROC-AUC scores across the initial held-out evaluations.
 
-## 3. Dataset Access: Hugging Face
+Based on these results, I selected CLIP ViT-B/32 as the feature extractor for further development.
 
-The official GenImage dataset files were too large to download for this project.
+### Frozen backbone instead of fine-tuning
 
-I used the community-hosted `nebula/GenImage-arrow` dataset on Hugging Face because it supports streaming.
+I kept the pretrained CLIP backbone frozen and trained a separate classifier using its image embeddings.
 
-This allowed me to collect selected images without downloading the entire dataset.
+This reduced the computational requirements and allowed me to reuse extracted embeddings across multiple experiments.
 
-## 4. Development Environment: Kaggle
+It also made it easier to compare different classifiers and training datasets without repeatedly training the image encoder.
 
-I selected Kaggle for dataset preparation and model training.
+Fine-tuning the backbone could be explored in future work, but it would require additional computing resources and experimentation.
 
-My laptop is currently unsuitable for GPU training because its GPU cooling fan is not working properly.
+### MLP instead of Logistic Regression
 
-Kaggle provides GPU access and allows me to save notebooks and datasets.
+The initial CLIP-based classifier used Logistic Regression.
 
-## 5. Dataset Size and Splits
+During the ablation study, replacing Logistic Regression with an MLP improved the measured performance across all three historical test datasets using the same original CLIP features.
 
-I decided to collect 5,000 images for the initial experiment instead of using the complete dataset.
+I therefore retained the MLP classifier for subsequent experiments.
 
-| Split | Real | AI-generated |
-|---|---:|---:|
-| Training | 2,000 | 2,000 |
-| Validation | 500 | 500 |
+The complete experimental comparison is available in [experiments.md](experiments.md).
 
-This keeps the initial training manageable within the project deadline.
+## 2. Training Strategy
 
-Separate test data was planned for later experiments.
+### Multi-generator and mixed-distribution training
 
-## 6. Sampling and Duplicate Detection
+The initial experiments showed that training on images from a single generator did not provide consistent performance on unseen generators.
 
-I used streaming shuffle with a fixed random seed of `42` and a buffer size of `256`.
+Training on multiple generators improved detection on several evaluation datasets.
 
-I also used class-specific counters to collect equal numbers of real and generated images.
+However, training exclusively on modern generators reduced detection performance on older generators.
 
-MD5 hashes were used to check image integrity and prevent exact duplicate images from being selected.
+I combined both training distributions in Experiment D to obtain a better overall balance across different image sources.
 
-Streaming shuffle does not guarantee perfectly random sampling, and MD5 cannot detect visually similar images with different encodings.
+### Sample weighting instead of undersampling
 
-## 7. Dataset Storage
+After removing overlapping images, the combined training dataset contained groups of different sizes.
 
-I decided not to store the image dataset in GitHub because it is large and has licensing restrictions.
+Instead of discarding additional training images, I assigned sample weights so that each of the four training groups contributed equally to the total sample weight.
 
-Instead, I created a private Kaggle Dataset containing all 5,000 images and the training and validation manifests.
+This allowed me to retain the available images while balancing the training objective across classes and dataset origins.
 
-Dataset: https://www.kaggle.com/datasets/hoshangwarfade/genimage-sd14-balanced-5k-subset
+### Separate validation datasets
 
-## 8. Separate Kaggle Notebooks
+I retained separate validation datasets for older and modern image distributions.
 
-I decided to use separate notebooks for different tasks:
+The final checkpoint was selected by maximizing the lower balanced accuracy of the two validation datasets.
 
-- `genimage-data-exploration-and-collection`: Dataset exploration and image collection.
-- `genimage-dataset-preparation`: Dataset packaging and Kaggle upload.
-- `ai-image-detector-model-training`: Model development.
+This helped avoid selecting a model that performed well on one distribution but poorly on the other.
 
-I used a separate notebook for data preparation because Kaggle's dataset-creation interface was not showing all the saved output files correctly.
+Further details are available in [training.md](training.md).
 
-Separating these tasks also prevents me from accidentally rerunning the complete data-collection process while training the model.
+## 3. Consistent Image Preprocessing
 
-## 9. Model Architecture: CLIP and MLP
+During the initial experiments, I observed that real and generated images had different file formats and resolution patterns.
 
-I used a pretrained CLIP ViT-B/32 backbone to extract 512-dimensional image features and trained an MLP on those features. I kept CLIP frozen to reduce training time and reuse the same image embeddings across experiments.
+Further testing showed that JPEG recompression could significantly affect classification results.
 
-## 10. Final Model: Experiment D
+For the final model, I standardized image preprocessing using RGB conversion, JPEG quality 90, 4:4:4 chroma subsampling and the CLIP image converter.
 
-Original C3 struggled with modern generators, while Improved C3 struggled with older ones. I combined both training distributions in Experiment D to improve detection across different generators.
+The same configuration is used during model development and application inference.
 
-I selected Experiment D based on the benchmark results and the separate real-world pilot. The results are available in [training.md](training.md).
+This ensures preprocessing consistency, although it does not eliminate every source of dataset bias.
 
-## 11. Dataset Overlap and Sample Weighting
+## 4. Application Technology
 
-I removed 1,300 overlapping original training records before combining the datasets. The final training set contained 11,700 images.
+### FastAPI
 
-Instead of reducing the larger groups, I used sample weights so that original real, original AI, modern real and modern AI images contributed equally to the weighted training loss.
+I chose FastAPI because the backend mainly requires an API for accepting images and returning model predictions.
 
-## 12. Checkpoint Selection
+Its request validation, automatic API documentation and compatibility with Python machine learning libraries made it suitable for the application.
 
-I selected the model based on balanced accuracy across both original and modern validation sets. I used the minimum of the two scores to avoid selecting a checkpoint that performed well on one distribution but poorly on the other. The selected checkpoint was epoch 8.
+Since Drishti does not require user accounts, database models or an administrative interface, a larger web framework was unnecessary.
 
-## 13. Image Preprocessing
+### React and Vite
 
-I standardized image preprocessing using RGB conversion and JPEG quality 90 with 4:4:4 subsampling, followed by the CLIP image converter.
+I selected React to divide the user interface into reusable components and manage the different states of image analysis.
 
-I will use the same pipeline during inference because changing preprocessing can change the image embeddings and predictions.
+Vite provides a straightforward development environment and generates optimized static files for deployment.
 
-## 14. Model Export and Prediction Score
+I used plain CSS for styling and React's built-in state management because the application does not require a complex frontend architecture.
 
-I exported the trained MLP and preprocessing configuration instead of packaging the entire pretrained CLIP backbone. CLIP can be loaded separately using the same KerasHub preset.
+### Native Fetch API
 
-The exported reference image, embedding and prediction will be used to verify local inference. I will keep the classification threshold at 0.5 and display the sigmoid output as an AI classification score, not a guaranteed probability of authenticity.
+The frontend primarily communicates with a single prediction endpoint.
 
-## 15. Backend Framework (Proposed)
+The browser's Fetch API provides the required support for multipart file uploads and HTTP response handling.
 
-I am considering FastAPI instead of Django REST Framework because the application mainly needs to accept images, run model inference and return predictions.
+A separate HTTP client library was therefore unnecessary.
 
-The application does not currently require a database, user accounts or an admin panel. FastAPI provides request validation and automatic API documentation without requiring these additional components. Django REST Framework could also handle the same inference pipeline.
+### No database or user accounts
 
-React is planned for the frontend. The backend framework will be finalized before API development.
+The application processes an uploaded image and returns a classification result.
 
-## 16. Local Inference Before API Development
+There is no requirement to maintain user profiles, prediction history or persistent image collections.
 
-I will verify that the saved model produces results consistent with the Kaggle reference before integrating it with the backend. This will help separate model or dependency issues from API-related issues.
+Avoiding these components keeps the application simpler and reduces unnecessary data storage.
 
-The application should load CLIP and the MLP once per serving process instead of loading them again for every prediction.
+Temporary request buffering may still occur during upload processing.
 
+## 5. Inference and Resource Management
 
+### Reusable inference engine
 
-## 15. Backend Framework: FastAPI
+I separated the model inference logic from the API endpoints.
 
-I selected FastAPI because the application mainly needs to accept images, run model inference and return predictions.
+This allowed me to verify model predictions independently before integrating the classifier with FastAPI.
 
-The application does not currently require a database, user accounts or an admin panel. FastAPI provides request validation and automatic API documentation without requiring these additional components.
+It also keeps model-related changes separate from HTTP request handling.
 
-I used Uvicorn as the ASGI server. React is planned for the frontend.
+### Model initialization during startup
 
-## 16. Local Inference Before API Development
+Loading the CLIP encoder and classifier for every prediction would introduce unnecessary overhead.
 
-I verified the exported model using the reference image, embedding and prediction generated during model development.
+I initialize the detector once during application startup and reuse it across incoming requests.
 
-The local inference results matched the reference within the numerical tolerance. This helped me verify the inference pipeline independently before integrating it with FastAPI.
+The application also provides a lightweight health endpoint to check whether the required resources have been initialized.
 
-CLIP and the trained MLP are loaded once per serving process using the application lifespan instead of loading them for every prediction.
+### Inference lock
 
-## 17. Inference Engine Separation
+During local concurrency testing, I compared simultaneous inference with serialized detector execution.
 
-I implemented the inference pipeline separately from the FastAPI endpoints.
+Introducing an inference lock reduced average request latency by approximately 33.5% in the five-request experiment, although aggregate throughput decreased slightly.
 
-This allows me to test image preprocessing, embedding extraction and classification without starting the API server. The same inference engine can be reused for local prediction and API requests.
+I retained the lock to provide controlled access to the shared inference engine.
 
-## 18. Concurrency Strategy
+### Admission control
 
-I used synchronous endpoint execution for prediction because image preprocessing and model inference are blocking operations. FastAPI executes the prediction endpoint in a worker thread rather than directly on the event loop.
+An inference lock limits simultaneous detector execution but does not restrict how many requests can wait for it.
 
-I used asynchronous endpoints for the root and health checks because they perform lightweight operations and do not require worker threads.
+I introduced a bounded semaphore with five permits to limit the number of admitted prediction requests.
 
-## 19. Inference Synchronization
+Additional requests are rejected when all permits are occupied.
 
-I tested concurrent inference with and without a shared threading lock.
+This prevents an unnecessarily large backlog of prediction work and allows the application to recover after temporary overload.
 
-| Metric | Without lock | With lock |
-|---|---:|---:|
-| Average concurrent latency | 0.7668 s | 0.5100 s |
-| Total concurrent batch time | 0.7826 s | 0.8485 s |
-| Throughput | 6.39 requests/s | 5.89 requests/s |
+### Single Uvicorn worker
 
-Both approaches produced consistent predictions during the tests.
+Each worker process would load a separate copy of the inference engine.
 
-I retained the lock because serialized inference reduced average request latency in the local five-request experiment and allowed controlled access to the shared inference engine.
+I selected a single Uvicorn worker to avoid unnecessary model duplication and keep memory usage manageable on the available server.
 
-This also limits simultaneous inference operations, which is useful for resource-constrained deployment.
+This configuration suits the expected workload of the application, although larger workloads would require further performance evaluation.
 
-These results are based on small local experiments. Peak memory usage and production-scale performance have not been measured.
+The complete implementation and concurrency test results are available in [application.md](application.md).
 
-## 20. Image and Request Validation
+## 6. Model Artifact Management
 
-I restricted uploaded images to JPEG, PNG and static WebP formats.
+I manage the trained classifier separately from the application source code using a versioned model release.
 
-The maximum image size is 10 MiB, and the maximum image resolution is 25 million pixels. Empty, corrupted, unsupported and animated images are rejected.
+This allows the model and application to have separate version histories.
 
-I also added an 11 MiB request-body limit to restrict oversized multipart requests before endpoint execution. The additional 1 MiB allows space for multipart overhead.
+The release configuration records the expected artifact checksums, and the retrieval utility verifies the downloaded model bundle before extraction.
 
-Uploaded temporary files are closed after reading the required image bytes.
+I also preserved a reference image, embedding and prediction result to verify inference consistency across different environments.
 
-Embeddings and prediction scores are checked for invalid numerical values before returning a prediction.
+This makes model changes easier to manage without unintentionally changing the application's expected inference behaviour.
 
-## 21. Overload Handling
+Model reproducibility is documented in [local_inference.md](local_inference.md).
 
-I used a bounded semaphore to limit the number of admitted prediction requests to five per serving process.
+Dataset usage conditions and model redistribution considerations are described in [dataset.md](dataset.md).
 
-The semaphore is checked in middleware before multipart parsing and endpoint execution. If all permits are occupied, additional prediction requests receive HTTP 503.
+## 7. Containerization and Web Server
 
-The semaphore controls request admission, while the inference lock allows only one detector execution at a time.
+### Docker
 
-I selected five as an initial capacity for the application. It is not an experimentally optimized limit.
+I chose Docker to package the application with its runtime dependencies and reduce differences between local and cloud environments.
 
-## 22. Health Checks and Logging
+This was particularly useful because the backend depends on several machine learning libraries.
 
-I implemented a health endpoint to check whether the detector, inference lock and prediction semaphore are initialized.
+The frontend and backend are packaged as separate container images so they can be built and maintained independently.
 
-The endpoint returns HTTP 503 when a required resource is unavailable. It does not execute model inference during health checks.
+### Docker Compose
 
-I used different logging levels for normal operations, invalid requests, inference failures and application initialization failures.
+The application requires only two services: the frontend web server and the inference backend.
 
-Middleware is used to log HTTP 413 responses because oversized request bodies can be rejected before the prediction endpoint executes.
+Docker Compose provides a convenient way to manage their networking, volumes, health checks and startup configuration.
 
-## 23. Dependency Management
+A larger container orchestration platform was not required for a single-server deployment.
 
-The backend was developed and tested using Python 3.13.12.
+### Persistent model cache
 
-I separated runtime dependencies and development dependencies into `requirements.txt` and `requirements-dev.txt`.
+The pretrained CLIP backbone is loaded separately from the trained classifier.
 
-The original artifact requirements were preserved as a record of the model development environment.
+I configured a persistent Docker volume for the CLIP cache so that recreating the backend container does not require downloading the pretrained weights again.
 
-Although some local ML library versions differ from the original environment, the reference inference and regression tests passed using the installed versions.
+The trained model artifacts are mounted separately with read-only access.
 
-The dependency compatibility check and dry-run installation also passed. Installation in a fresh environment will be verified during deployment.
+### Nginx instead of the Vite development server
 
+Vite is used during frontend development and to generate the production build.
+
+For deployment, I use Nginx to serve the generated HTML, CSS and JavaScript files.
+
+Nginx also forwards prediction requests to FastAPI and provides HTTPS termination, request limits and security headers.
+
+Only the frontend web server is exposed publicly. The backend communicates with Nginx through the internal Docker network.
+
+## 8. Automated Verification
+
+I introduced automated tests throughout development to verify model reproducibility, image validation, API behaviour, concurrent requests and application recovery.
+
+GitHub Actions runs the project's verification checks when changes are submitted through pull requests or pushed to the main branch.
+
+The workflow covers backend verification, frontend linting and builds, repository security checks and container integration tests.
+
+Deployment remains manual so that changes can be reviewed before being applied to the running server.
+
+Automatic deployment was not necessary for the current project scope.
+
+## 9. Cloud Deployment
+
+### AWS EC2
+
+I selected AWS EC2 because it provides control over the operating system, container runtime, networking and application resources.
+
+The application runs on a single CPU-based instance.
+
+A dedicated GPU was not required for the current inference workload.
+
+Using one instance keeps the deployment manageable without introducing additional distributed infrastructure.
+
+### DNS and HTTPS
+
+I used DuckDNS to provide a consistent hostname without purchasing a domain.
+
+Since the instance's public IP address can change after a stop and start operation, I configured automatic DNS updates.
+
+HTTPS is provided using a Let's Encrypt certificate, with automated renewal configured through Certbot.
+
+This allows the browser to communicate with the deployed application over an encrypted connection.
+
+### Request protection
+
+The public application accepts image uploads, which can consume computing resources.
+
+I configured request-size limits, rate limits, connection limits and restricted API exposure through Nginx.
+
+These controls work alongside the backend's admission semaphore and inference lock to manage incoming prediction requests.
+
+### Scheduled instance operation
+
+The application does not require continuous overnight availability.
+
+I configured Amazon EventBridge Scheduler to stop the EC2 instance at 1 AM IST and start it at 9 AM IST each day.
+
+This is intended to reduce compute costs while keeping the application available during most of the day.
+
+The scheduler uses a restricted IAM role with start and stop permissions for the application instance.
+
+Automatic container restart and DNS updates support application recovery when the instance starts again.
+
+Further infrastructure details are available in [deployment.md](deployment.md).
+
+## 10. Overall Design Approach
+
+Throughout development, I tried to keep the architecture appropriate for the actual requirements of the project.
+
+Model choices were guided by experimental results, while application and deployment choices were guided by usability, maintainability and available computing resources.
+
+The result is a complete image classification application with separate model, frontend, backend and deployment components that can be maintained and improved independently.
